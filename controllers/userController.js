@@ -3,8 +3,22 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import dotenv from 'dotenv';
 import axios from "axios";
+import nodemailer from "nodemailer";
+import { OTP } from "../models/otp.js";
+import { otpEmailTemplate } from "../templates/otpEmailTemplate.js";
 
+dotenv.config();
 
+const transport = nodemailer.createTransport({
+    service: "gmail",
+    host: "smtp.gmail.com",
+    port: 587,
+    secure: false,
+    auth: {
+        user: process.env.GOOGLE_EMAIL,
+        pass: process.env.GOOGLE_PASSWORD
+    }
+})
 
 // register user ===================================================
 export function saveUser(req, res) {
@@ -189,6 +203,7 @@ export async function googleLogin(req, res) {
     }
 }
 
+// get current user ===================================================
 export function getCurrentUser(req, res) {
     if (req.user == null) {
         res.status(403).json({
@@ -199,4 +214,103 @@ export function getCurrentUser(req, res) {
     res.json({
         user: req.user
     })
+}
+
+// OTP ===================================================
+export async function sendOtp(req, res) {
+    const email = req.body.email;
+
+    // check email addres
+    const dbUser = await User.findOne({
+        email: email
+    })
+    if (!dbUser) {
+        res.status(400).json({
+            message: "You are not registered user"
+        })
+        return;
+    }
+
+    const otp = Math.floor(Math.random()*900000) + 100000;
+
+    
+    const message = {
+        from: `"B.STORE" <${process.env.GOOGLE_EMAIL}>`,
+        to: email,
+        subject: "Email Verification - B.STORE",
+
+        text: `Your B.STORE verification code is ${otp}. This code will expire in 5 minutes.`,
+
+        html: otpEmailTemplate(otp)
+    };
+
+
+    const newOtp = new OTP({
+        email: email,
+        otp: otp
+    })
+
+    newOtp.save().then(() =>{
+        console.log("OTP saved successfully")
+    })
+
+    transport.sendMail(message,(err, info) => {
+        if (err) {
+            console.log(err);
+            res.status(500).json({
+                message: "Error sending email"
+            });
+        } else {
+            res.json({
+                message: "OTP sent successfully",
+                otp: otp
+            });
+        }
+    })
+}
+
+// Change password ===================================================
+export async function changePassword(req, res) {
+    const email = req.body.email
+    const password = req.body.password
+    const otp = req.body.otp
+
+    try{
+        const lastOtpData = await OTP.findOne({
+            email: email
+        }).sort({createdAt: -1})
+
+        if(lastOtpData == null) {
+            res.status(404).json({
+                message: "No OTP found for this email"
+            })
+            return;
+        }
+
+        if (lastOtpData.otp != otp) {
+            res.status(403).json({
+                message: "Invalied OTP"
+            })
+            return;
+        }
+        
+        const hashPassword = bcrypt.hashSync(password, 10);
+        await User.updateOne({
+            email: email
+        },{
+            password: hashPassword
+        })
+        await OTP.deleteMany({
+            email: email
+        })
+
+        res.json({
+            message: "Password changed successfully"
+        })
+
+    } catch (e) {
+        res.status(500).json({
+            message: "Error changing password"
+        })
+    }
 }
