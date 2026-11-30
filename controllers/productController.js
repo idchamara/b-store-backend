@@ -123,3 +123,28 @@ export function deleteProduct(req, res) {
         }
     )
 };
+
+// search product ===================================================================
+export async function searchProduct(req, res) {
+    const search = req.params.id;
+    try {
+        const products = await Product.find({
+            $or: [
+                {productName: {$regex: search, $options: "i"}},
+                {altNames: {$elemMatch: {$regex: search, $options: "i"}}}
+            ]
+        });
+        return res.json({
+            products: products
+        });
+
+    } catch (e) {
+        res.status(500).json({
+            message: "Error in searching product"
+        })
+        return res.status(500).json({
+            message: "Error in searching product"
+        });
+    }
+
+}
