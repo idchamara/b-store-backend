@@ -218,55 +218,56 @@ export function getCurrentUser(req, res) {
 
 // OTP ===================================================
 export async function sendOtp(req, res) {
-    const email = req.body.email;
+    try {
+        const email = req.body.email?.trim().toLowerCase();
 
-    // check email addres
-    const dbUser = await User.findOne({
-        email: email
-    })
-    if (!dbUser) {
-        res.status(400).json({
-            message: "You are not registered user"
-        })
-        return;
-    }
-
-    const otp = Math.floor(Math.random()*900000) + 100000;
-
-    
-    const message = {
-        from: `"B.STORE" <${process.env.GOOGLE_EMAIL}>`,
-        to: email,
-        subject: "Email Verification - B.STORE",
-
-        text: `Your B.STORE verification code is ${otp}. This code will expire in 5 minutes.`,
-
-        html: otpEmailTemplate(otp)
-    };
-
-
-    const newOtp = new OTP({
-        email: email,
-        otp: otp
-    })
-
-    newOtp.save().then(() =>{
-        console.log("OTP saved successfully")
-    })
-
-    transport.sendMail(message,(err, info) => {
-        if (err) {
-            console.log(err);
-            res.status(500).json({
-                message: "Error sending email"
-            });
-        } else {
-            res.json({
-                message: "OTP sent successfully",
-                otp: otp
+        if (!email) {
+            return res.status(400).json({
+                message: "Email is required"
             });
         }
-    })
+
+        const dbUser = await User.findOne({ email });
+
+        if (!dbUser) {
+            return res.status(400).json({
+                message: "You are not registered user"
+            });
+        }
+
+        const otp = Math.floor(Math.random() * 900000) + 100000;
+
+        const newOtp = new OTP({
+            email,
+            otp: String(otp)
+        });
+
+        await newOtp.save();
+
+        const message = {
+            from: `"B.STORE" <${process.env.GOOGLE_EMAIL}>`,
+            to: email,
+            subject: "Password Reset - B.STORE",
+            text: `Your B.STORE verification code is ${otp}. This code will expire in 5 minutes.`,
+            html: otpEmailTemplate(otp)
+        };
+
+        const info = await transport.sendMail(message);
+
+        console.log("Email sent successfully:", info.messageId);
+
+        return res.status(200).json({
+            message: "OTP sent successfully"
+        });
+
+    } catch (error) {
+        console.error("OTP Sending Error:", error);
+
+        return res.status(500).json({
+            message: "Failed to send OTP",
+            error: error.message
+        });
+    }
 }
 
 // Change password ===================================================
